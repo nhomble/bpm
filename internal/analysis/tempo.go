@@ -25,7 +25,7 @@ func estimateTempo(onsets []float64, rate float64) float64 {
 		return sum / float64(n-lag) / (dev * dev)
 	}
 
-	best, bestScore := 0, 0.15 // below this it is not music with a beat
+	best, bestScore := 0, 0.3 // speech and noise score below this
 	for lag := int(60 * rate / maxBPM); lag <= int(60*rate/minBPM)+1; lag++ {
 		// Half and double tempo match nearly as well; prefer the one nearer 120.
 		octaves := math.Log2(60 * rate / float64(lag) / 120)

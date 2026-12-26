@@ -115,6 +115,51 @@ func TestHitsLandInTheirGroup(t *testing.T) {
 	}
 }
 
+func TestIrregularSoundHasNoTempo(t *testing.T) {
+	const rate, seconds = 44100.0, 20
+	settled := 0
+	for seed := range int64(10) {
+		rng := rand.New(rand.NewSource(seed))
+		samples := make([]float32, rate*seconds)
+		for at := 0.0; at < seconds-1; at += 0.15 + rng.Float64()*0.6 {
+			for i := range int(0.1 * rate) {
+				samples[int(at*rate)+i] = float32((rng.Float64() - 0.5) * math.Exp(-float64(i)/rate*30))
+			}
+		}
+		a := New(rate)
+		a.Write(samples)
+		if a.Settled() {
+			settled++
+		}
+	}
+	if settled > 2 {
+		t.Errorf("%d of 10 random rhythms got a tempo", settled)
+	}
+}
+
+func TestSilenceAfterSong(t *testing.T) {
+	a := New(44100)
+	a.Write(song(120, 44100, 10, 0.5))
+	if !a.Settled() {
+		t.Fatal("no tempo during the song")
+	}
+	a.Write(make([]float32, 44100*12))
+	if f := a.Frame(); f.BPM != 0 || slices.Max(f.Bands) != 0 || a.Settled() {
+		t.Errorf("after the song: %+v, settled %v", f, a.Settled())
+	}
+}
+
+func TestBadSampleIsIgnored(t *testing.T) {
+	samples := song(120, 44100, 12, 0.5)
+	samples[44100] = float32(math.NaN())
+	samples[44200] = float32(math.Inf(1))
+	a := New(44100)
+	a.Write(samples)
+	if f := a.Frame(); math.Abs(f.BPM-120) > 1 {
+		t.Errorf("bpm = %v, want 120", f.BPM)
+	}
+}
+
 func TestSilence(t *testing.T) {
 	a := New(44100)
 	a.Write(make([]float32, 44100*6))

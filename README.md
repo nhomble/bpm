@@ -13,7 +13,7 @@ $ bpm -f     # keep listening, print the tempo when it changes
 It exits 1 if it finds no tempo within 30 seconds (`-t` to change), and 2 if the
 arguments are wrong.
 
-Tempo is a guess between 70 and 180. It finds the pulse reliably, but can report
+Tempo is a guess between about 70 and 180. It works best with clear drums, and can report
 half or double what you would tap, most often with breakbeats and syncopation.
 
 ## JSON
@@ -47,7 +47,8 @@ nothing is recorded or sent anywhere.
 Needs macOS 14.2 or later.
 
 - **Homebrew:** `brew install nhomble/tap/bpm`
-- **Binaries:** [releases](https://github.com/nhomble/bpm/releases)
+- **Binaries:** [releases](https://github.com/nhomble/bpm/releases). After a browser
+  download, run `chmod +x` and `xattr -d com.apple.quarantine` on the file
 - **From source:** `make install` (needs Go and Apple's command line tools)
 
 ## Permission
@@ -59,5 +60,5 @@ Screen & System Audio Recording.
 
 ## Limits
 
-Changing the output device while it runs, such as plugging in headphones, may
-need a restart.
+Changing the output device or its sample rate while it runs, such as plugging in
+headphones, may need a restart.

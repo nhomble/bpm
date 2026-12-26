@@ -83,7 +83,11 @@ func New(sampleRate float64) *Analyzer {
 // Write analyzes samples, keeping any remainder for the next call.
 func (a *Analyzer) Write(samples []float32) {
 	for _, s := range samples {
-		a.pending = append(a.pending, float64(s))
+		v := float64(s)
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			v = 0 // one bad sample would spoil every later frame
+		}
+		a.pending = append(a.pending, v)
 	}
 	for len(a.pending) >= fftSize {
 		a.step(a.pending[:fftSize])
