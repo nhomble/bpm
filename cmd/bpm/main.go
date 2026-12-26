@@ -64,8 +64,7 @@ func main() {
 		} else if err != nil {
 			log.Fatal(err)
 		}
-		analyzer.Write(samples)
-		frame := analyzer.Frame()
+		frame := analyzer.Analyze(samples)
 
 		everyFrame := *follow && *asJSON
 		if !everyFrame && !analyzer.Settled() {

@@ -37,7 +37,5 @@ func (d *detector) detectHit(rises []float64, blocksPerSecond float64) {
 }
 
 func (d *detector) group(bands []float64) Group {
-	g := Group{Level: slices.Max(bands[d.start:d.end]), Hit: d.hit}
-	d.hit = false
-	return g
+	return Group{Level: slices.Max(bands[d.start:d.end]), Hit: d.hit}
 }
