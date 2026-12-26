@@ -35,7 +35,7 @@ type Group struct {
 type Analyzer struct {
 	hopRate float64 // analysis steps per second
 	window  []float64
-	edges   []int // FFT bin where each band starts, plus the final end
+	edges   []int // see bandEdges
 
 	pending []float64
 	peak    float64 // running peak magnitude, for automatic gain
@@ -52,22 +52,13 @@ type Analyzer struct {
 func New(sampleRate float64) *Analyzer {
 	a := &Analyzer{
 		hopRate: sampleRate / hopSize,
-		window:  make([]float64, fftSize),
+		window:  hannWindow(fftSize),
+		edges:   bandEdges(sampleRate),
 		prev:    make([]float64, numBands),
 		bands:   make([]float64, numBands),
 		bass:    detector{minGap: 0.25},
 		mid:     detector{minGap: 0.1},
 		treble:  detector{minGap: 0.1},
-	}
-	for i := range a.window {
-		a.window[i] = 0.5 - 0.5*math.Cos(2*math.Pi*float64(i)/fftSize)
-	}
-	bin := 0
-	for i := 0; i <= numBands; i++ {
-		freq := minFreq * math.Pow(maxFreq/minFreq, float64(i)/numBands)
-		// low bands are narrower than one bin, so force each to own at least one
-		bin = max(bin+1, int(math.Round(freq*fftSize/sampleRate)))
-		a.edges = append(a.edges, min(bin, fftSize/2))
 	}
 	// bandAt returns the first band that starts at or above freq.
 	bandAt := func(freq float64) int {
@@ -78,6 +69,32 @@ func New(sampleRate float64) *Analyzer {
 	a.mid.start, a.mid.end = a.bass.end, bandAt(4000)
 	a.treble.start, a.treble.end = a.mid.end, numBands
 	return a
+}
+
+// hannWindow returns n weights that rise smoothly from 0 to 1 and fall back.
+// Fading each slice of sound in and out keeps its cut ends from showing up as
+// frequencies that are not in the music.
+func hannWindow(n int) []float64 {
+	w := make([]float64, n)
+	for i := range w {
+		w[i] = 0.5 - 0.5*math.Cos(2*math.Pi*float64(i)/float64(n))
+	}
+	return w
+}
+
+// bandEdges returns the FFT bin where each band starts, plus the final end.
+// Each band is wider than the last by the same ratio, because that is how we
+// hear pitch: every octave sounds like an equal step.
+func bandEdges(sampleRate float64) []int {
+	edges := make([]int, numBands+1)
+	bin := 0
+	for i := range edges {
+		freq := minFreq * math.Pow(maxFreq/minFreq, float64(i)/numBands)
+		// low bands are narrower than one bin, so force each to own at least one
+		bin = max(bin+1, int(math.Round(freq*fftSize/sampleRate)))
+		edges[i] = min(bin, fftSize/2)
+	}
+	return edges
 }
 
 // Write analyzes samples, keeping any remainder for the next call.
