@@ -7,54 +7,83 @@ const (
 	maxBPM = 180.0
 )
 
-// estimateTempo finds the delay at which the onset signal best repeats itself,
-// and returns it in beats per minute, or 0 if nothing repeats.
+// estimateTempo returns 0 if the onsets have no steady beat.
 func estimateTempo(onsets []float64, onsetsPerSecond float64) float64 {
-	n := len(onsets)
+	onsetsPerMinute := 60 * onsetsPerSecond
 	mean, dev := stats(onsets)
-	if float64(n) < 4*onsetsPerSecond || dev < 1e-3 {
+	if float64(len(onsets)) < 4*onsetsPerSecond || dev < 1e-3 {
 		return 0
 	}
-	similarityAtLag := func(lag int) float64 {
-		sum := 0.0
-		for i := lag; i < n; i++ {
-			sum += (onsets[i] - mean) * (onsets[i-lag] - mean)
-		}
-		return sum / float64(n-lag) / (dev * dev)
+	signal := standardize(onsets, mean, dev)
+	period := beatPeriod(signal, onsetsPerMinute)
+	if period == 0 {
+		return 0
 	}
+	return onsetsPerMinute / refinePeriod(signal, period)
+}
 
+// beatPeriod returns how many onsets apart the beats are, or 0 if nothing repeats.
+func beatPeriod(signal []float64, onsetsPerMinute float64) int {
 	best, bestScore := 0, 0.3 // speech and noise score below this
-	for lag := int(60 * onsetsPerSecond / maxBPM); lag <= int(60*onsetsPerSecond/minBPM)+1; lag++ {
-		// Half and double tempo match nearly as well; prefer the one nearer 120.
-		octaves := math.Log2(60 * onsetsPerSecond / float64(lag) / 120)
-		score := (similarityAtLag(lag) + 0.5*similarityAtLag(2*lag)) * math.Exp(-0.5*octaves*octaves)
+	for lag := int(onsetsPerMinute / maxBPM); lag <= int(onsetsPerMinute/minBPM)+1; lag++ {
+		score := autocorrelation(signal, lag) + 0.5*autocorrelation(signal, 2*lag)
+		score *= tempoPreference(onsetsPerMinute / float64(lag))
 		if score > bestScore {
 			best, bestScore = lag, score
 		}
 	}
-	if best == 0 {
-		return 0
-	}
+	return best
+}
 
-	// One block of lag is about 3 BPM, too coarse. Measuring across 2 and then 4
-	// beats divides the error, and a parabola through the peak refines it.
-	period := float64(best)
+// tempoPreference breaks ties, because half and double the tempo match nearly as
+// well as the tempo itself.
+func tempoPreference(bpm float64) float64 {
+	const typicalBPM = 120
+	octaves := math.Log2(bpm / typicalBPM)
+	return math.Exp(-0.5 * octaves * octaves)
+}
+
+// refinePeriod finds the fraction of an onset, because whole ones are about 3 BPM
+// apart. Measuring across 2 and then 4 beats divides the error, and a parabola
+// through the peak refines it.
+func refinePeriod(signal []float64, wholePeriod int) float64 {
+	period := float64(wholePeriod)
 	for _, beats := range []float64{1, 2, 4} {
 		center := int(math.Round(period * beats))
 		peak := center
 		for lag := center - 2; lag <= center+2; lag++ {
-			if similarityAtLag(lag) > similarityAtLag(peak) {
+			if autocorrelation(signal, lag) > autocorrelation(signal, peak) {
 				peak = lag
 			}
 		}
-		l, m, r := similarityAtLag(peak-1), similarityAtLag(peak), similarityAtLag(peak+1)
+		l, m, r := autocorrelation(signal, peak-1), autocorrelation(signal, peak), autocorrelation(signal, peak+1)
 		offset := 0.0
 		if curve := l - 2*m + r; curve < 0 {
 			offset = max(-0.5, min(0.5, 0.5*(l-r)/curve))
 		}
 		period = (float64(peak) + offset) / beats
 	}
-	return 60 * onsetsPerSecond / period
+	return period
+}
+
+// autocorrelation says how alike a standardized signal and its copy delayed by
+// lag are: 1 for identical, 0 for unrelated, negative for opposite.
+func autocorrelation(signal []float64, lag int) float64 {
+	sum := 0.0
+	for i := lag; i < len(signal); i++ {
+		sum += signal[i] * signal[i-lag]
+	}
+	return sum / float64(len(signal)-lag)
+}
+
+// standardize centers a signal on 0 and evens out its size, so that quiet and loud
+// signals of the same shape become equal.
+func standardize(s []float64, mean, dev float64) []float64 {
+	out := make([]float64, len(s))
+	for i, v := range s {
+		out[i] = (v - mean) / dev
+	}
+	return out
 }
 
 func stats(s []float64) (mean, dev float64) {
