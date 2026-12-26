@@ -97,6 +97,15 @@ func bandEdges(sampleRate float64) []int {
 	return edges
 }
 
+// loudness converts a magnitude to decibels, because we hear ratios: twice the
+// signal sounds a bit louder, not twice as loud. A magnitude of 1 gives 1, and
+// anything 50 dB or more below that gives 0.
+func loudness(magnitude float64) float64 {
+	const floor = 50
+	decibels := 20 * math.Log10(magnitude+1e-9) // never the log of 0
+	return max(0, 1+decibels/floor)
+}
+
 // Write analyzes samples, keeping any remainder for the next call.
 func (a *Analyzer) Write(samples []float32) {
 	for _, s := range samples {
@@ -136,8 +145,7 @@ func (a *Analyzer) step(frame []float64) {
 	rises := make([]float64, numBands)
 	flux := 0.0
 	for b, level := range levels {
-		// 50 dB of range mapped to 0..1
-		level = max(0, 1+20*math.Log10(level*gain+1e-9)/50)
+		level = loudness(level * gain)
 		rises[b] = max(0, level-a.prev[b])
 		flux += rises[b]
 		a.prev[b] = level
