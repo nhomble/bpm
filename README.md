@@ -13,8 +13,20 @@ $ bpm -f     # keep listening, print the tempo when it changes
 It exits 1 if it finds no tempo within 30 seconds (`-t` to change), and 2 if the
 arguments are wrong.
 
-Tempo is a guess between about 70 and 180. It works best with clear drums, and can report
-half or double what you would tap, most often with breakbeats and syncopation.
+Tempo is a guess between about 70 and 180. It works best with clear drums, and
+can report half or double what you would tap, most often with breakbeats and
+syncopation.
+
+## Files
+
+`bpm song.wav` reads a WAV file instead of listening, and `bpm -` reads one from
+stdin, which covers every other format:
+
+```sh
+ffmpeg -loglevel error -i song.mp3 -f wav - | bpm -
+```
+
+Files work on every platform. Listening needs a Mac.
 
 ## JSON
 
@@ -44,7 +56,7 @@ nothing is recorded or sent anywhere.
 
 ## Install
 
-Needs macOS 14.2 or later.
+Listening needs macOS 14.2 or later.
 
 - **Homebrew:** `brew install nhomble/tap/bpm`
 - **Binaries:** [releases](https://github.com/nhomble/bpm/releases). After a browser
@@ -57,6 +69,12 @@ macOS asks to allow system audio recording on first use, and `bpm` waits
 until you answer. The permission belongs to your terminal app, so it covers every
 program you run there. To change it later: System Settings > Privacy & Security >
 Screen & System Audio Recording.
+
+## Tests
+
+`go test ./...` needs no sound device. It runs the built command on the golden
+files in `cmd/bpm/testdata`, which `go run cmd/bpm/testdata/gen.go` writes.
+Listening is tested by hand: play something with a known tempo and run `bpm`.
 
 ## Limits
 
