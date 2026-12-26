@@ -12,8 +12,7 @@ import (
 
 // A Sampler supplies mono audio, one frame at a time.
 type Sampler interface {
-	// Rate is the number of samples per second.
-	Rate() float64
+	SampleRate() float64
 	// Sample returns the samples for the next frame. The error says why there
 	// are no more, and is io.EOF when the audio ends.
 	Sample() ([]float32, error)
@@ -40,7 +39,6 @@ func newSampler(name string, fps int, timeout time.Duration) (Sampler, error) {
 	return sampler, nil
 }
 
-// deviceSampler captures system audio in real time.
 type deviceSampler struct {
 	rate    float64
 	buf     []float32
@@ -63,7 +61,7 @@ func newDeviceSampler(fps int, timeout time.Duration) (*deviceSampler, error) {
 	}, nil
 }
 
-func (d *deviceSampler) Rate() float64 { return d.rate }
+func (d *deviceSampler) SampleRate() float64 { return d.rate }
 
 func (d *deviceSampler) Sample() ([]float32, error) {
 	if d.timeout > 0 && time.Since(d.start) > d.timeout {
@@ -73,30 +71,28 @@ func (d *deviceSampler) Sample() ([]float32, error) {
 	return d.buf[:audio.Read(d.buf)], nil
 }
 
-// wavSampler hands out a WAV file as fast as it can be analyzed.
 type wavSampler struct {
-	rate    float64
-	samples []float32 // not handed out yet
-	frame   int       // samples per frame
+	rate            float64
+	unread          []float32
+	samplesPerFrame int
 }
 
-// newWAVSampler reads all of r.
 func newWAVSampler(r io.Reader, fps int) (*wavSampler, error) {
 	samples, rate, err := wav.Decode(r)
 	if err != nil {
 		return nil, err
 	}
-	return &wavSampler{rate: rate, samples: samples, frame: int(rate) / fps}, nil
+	return &wavSampler{rate: rate, unread: samples, samplesPerFrame: int(rate) / fps}, nil
 }
 
-func (w *wavSampler) Rate() float64 { return w.rate }
+func (w *wavSampler) SampleRate() float64 { return w.rate }
 
 func (w *wavSampler) Sample() ([]float32, error) {
-	if len(w.samples) == 0 {
+	if len(w.unread) == 0 {
 		return nil, io.EOF
 	}
-	n := min(w.frame, len(w.samples))
-	frame := w.samples[:n]
-	w.samples = w.samples[n:]
+	n := min(w.samplesPerFrame, len(w.unread))
+	frame := w.unread[:n]
+	w.unread = w.unread[n:]
 	return frame, nil
 }

@@ -2,28 +2,27 @@ package analysis
 
 import "slices"
 
-// detector spots sudden jumps in loudness within bands start to end.
 type detector struct {
-	start, end int
-	minGap     float64 // seconds between hits
+	start, end    int
+	minGapSeconds float64
 
-	rises []float64 // the last 2 seconds
-	since int       // steps since the last hit
-	hit   bool
+	rises          []float64
+	blocksSinceHit int
+	hit            bool
 }
 
-// step takes how much each band just rose. It looks one step back so it can
-// tell a peak from a rising edge.
-func (d *detector) step(rises []float64, rate float64) {
+// detectHit judges the block before the latest, because a peak only shows once
+// the next block is lower.
+func (d *detector) detectHit(rises []float64, blocksPerSecond float64) {
 	sum := 0.0
 	for _, r := range rises[d.start:d.end] {
 		sum += r
 	}
-	d.rises = keep(append(d.rises, sum), int(2*rate))
-	d.since++
+	d.rises = keepLast(append(d.rises, sum), int(2*blocksPerSecond))
+	d.blocksSinceHit++
 
 	n := len(d.rises)
-	if n < int(rate/2) || float64(d.since) <= d.minGap*rate {
+	if n < int(blocksPerSecond/2) || float64(d.blocksSinceHit) <= d.minGapSeconds*blocksPerSecond {
 		return
 	}
 	mean, dev := stats(d.rises)
@@ -33,13 +32,10 @@ func (d *detector) step(rises []float64, rate float64) {
 	v := d.rises[n-2]
 	if v > d.rises[n-3] && v >= d.rises[n-1] && v > mean+1.5*dev && v > floor {
 		d.hit = true
-		d.since = 0
+		d.blocksSinceHit = 0
 	}
 }
 
-// group reports the current state and clears the hit.
 func (d *detector) group(bands []float64) Group {
-	g := Group{Level: slices.Max(bands[d.start:d.end]), Hit: d.hit}
-	d.hit = false
-	return g
+	return Group{Level: slices.Max(bands[d.start:d.end]), Hit: d.hit}
 }

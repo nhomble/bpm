@@ -79,7 +79,6 @@ func Decode(r io.Reader) (samples []float32, sampleRate float64, err error) {
 	}
 }
 
-// mono converts raw audio data to one sample per frame, from -1 to 1.
 func (f format) mono(data []byte) ([]float32, error) {
 	var sample func(b []byte) float32
 	le := binary.LittleEndian

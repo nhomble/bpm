@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"math/rand"
+	"reflect"
 	"slices"
 	"testing"
 )
@@ -32,16 +33,15 @@ func TestTempoAndBeats(t *testing.T) {
 				t.Run(fmt.Sprintf("%v/%v/%v", rate, bpm, volume), func(t *testing.T) {
 					const seconds = 12
 					a, beats := New(rate), 0
-					samples := song(bpm, rate, seconds, volume)
-					for len(samples) > 0 {
-						n := min(1470, len(samples))
-						a.Write(samples[:n])
-						samples = samples[n:]
-						if a.Frame().Beat {
+					var last Frame
+					for samples := range slices.Chunk(song(bpm, rate, seconds, volume), 1470) {
+						a.Update(samples)
+						last = a.Frame()
+						if last.Beat {
 							beats++
 						}
 					}
-					if got := a.Frame().BPM; math.Abs(got-bpm) > 1 || !a.Settled() {
+					if got := last.BPM; math.Abs(got-bpm) > 1 || !a.Settled() {
 						t.Errorf("bpm = %v (settled %v), want %v", got, a.Settled(), bpm)
 					}
 					if want := bpm * seconds / 60; math.Abs(float64(beats)-want) > 3 {
@@ -61,7 +61,7 @@ func TestToneLandsInItsBand(t *testing.T) {
 		for i := range tone {
 			tone[i] = float32(0.5 * math.Sin(2*math.Pi*freq*float64(i)/rate))
 		}
-		a.Write(tone)
+		a.Update(tone)
 		loudest := 0
 		for b, level := range a.bands {
 			if level > a.bands[loudest] {
@@ -94,7 +94,7 @@ func TestHitsLandInTheirGroup(t *testing.T) {
 				samples[i] = float32(0.5 * envelope * math.Sin(2*math.Pi*tt.freq*at))
 			}
 			for chunk := range slices.Chunk(samples, 1470) {
-				a.Write(chunk)
+				a.Update(chunk)
 				f := a.Frame()
 				for name, g := range map[string]Group{"bass": f.Bass, "mid": f.Mid, "treble": f.Treble} {
 					if g.Hit {
@@ -127,7 +127,7 @@ func TestIrregularSoundHasNoTempo(t *testing.T) {
 			}
 		}
 		a := New(rate)
-		a.Write(samples)
+		a.Update(samples)
 		if a.Settled() {
 			settled++
 		}
@@ -139,12 +139,13 @@ func TestIrregularSoundHasNoTempo(t *testing.T) {
 
 func TestSilenceAfterSong(t *testing.T) {
 	a := New(44100)
-	a.Write(song(120, 44100, 10, 0.5))
+	a.Update(song(120, 44100, 10, 0.5))
 	if !a.Settled() {
 		t.Fatal("no tempo during the song")
 	}
-	a.Write(make([]float32, 44100*12))
-	if f := a.Frame(); f.BPM != 0 || slices.Max(f.Bands) != 0 || a.Settled() {
+	a.Update(make([]float32, 44100*12))
+	f := a.Frame()
+	if f.BPM != 0 || slices.Max(f.Bands) != 0 || a.Settled() {
 		t.Errorf("after the song: %+v, settled %v", f, a.Settled())
 	}
 }
@@ -154,15 +155,34 @@ func TestBadSampleIsIgnored(t *testing.T) {
 	samples[44100] = float32(math.NaN())
 	samples[44200] = float32(math.Inf(1))
 	a := New(44100)
-	a.Write(samples)
-	if f := a.Frame(); math.Abs(f.BPM-120) > 1 {
+	a.Update(samples)
+	f := a.Frame()
+	if math.Abs(f.BPM-120) > 1 {
 		t.Errorf("bpm = %v, want 120", f.BPM)
+	}
+}
+
+func TestFrameChangesNothing(t *testing.T) {
+	a := New(44100)
+	hits := 0
+	for samples := range slices.Chunk(song(120, 44100, 4, 0.5), 1470) {
+		a.Update(samples)
+		first, second := a.Frame(), a.Frame()
+		if !reflect.DeepEqual(first, second) {
+			t.Fatalf("first %+v, then %+v", first, second)
+		}
+		if first.Beat {
+			hits++
+		}
+	}
+	if hits == 0 {
+		t.Error("no hits, so this proved nothing")
 	}
 }
 
 func TestSilence(t *testing.T) {
 	a := New(44100)
-	a.Write(make([]float32, 44100*6))
+	a.Update(make([]float32, 44100*6))
 	f := a.Frame()
 	if f.BPM != 0 || f.Beat || f.Mid.Hit || f.Treble.Hit || slices.Max(f.Bands) != 0 || a.Settled() {
 		t.Errorf("silence gave %+v, settled %v", f, a.Settled())
