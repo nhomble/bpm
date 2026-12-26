@@ -66,8 +66,8 @@ func refinePeriod(signal []float64, wholePeriod int) float64 {
 	return period
 }
 
-// autocorrelation says how alike a standardized signal and its copy delayed by
-// lag are: 1 for identical, 0 for unrelated, negative for opposite.
+// autocorrelation compares each value with the one lag places earlier. Near 1
+// means the signal repeats every lag places, and near 0 means it does not.
 func autocorrelation(signal []float64, lag int) float64 {
 	sum := 0.0
 	for i := lag; i < len(signal); i++ {
