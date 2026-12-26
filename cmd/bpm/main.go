@@ -1,4 +1,4 @@
-// Command bpm prints the tempo of whatever the Mac is playing, or of a WAV file.
+// Command bpm prints the tempo of whatever your machine is playing, or of a WAV file.
 package main
 
 import (
@@ -26,7 +26,7 @@ func main() {
 	flag.Usage = func() {
 		fmt.Fprint(flag.CommandLine.Output(),
 			"usage: bpm [-f] [-json] [-fps n] [-t duration] [file.wav]\n\n",
-			"Prints the tempo of whatever the Mac is playing, or of a WAV file (- for stdin).\n\n",
+			"Prints the tempo of whatever your machine is playing, or of a WAV file (- for stdin).\n\n",
 			"  bpm           print the tempo once\n",
 			"  bpm song.wav  print the tempo of a file\n",
 			"  bpm -f        print it again whenever it changes\n",
