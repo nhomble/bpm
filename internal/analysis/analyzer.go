@@ -154,14 +154,20 @@ func (a *Analyzer) bandAmplitudes(samples []float64) []float64 {
 	}
 	fft(spectrum)
 
-	const fullScale = fftSize / 4 // what the loudest possible tone measures after the window
 	amplitudes := make([]float64, numBands)
 	for b := range amplitudes {
-		for _, bin := range spectrum[a.edges[b]:a.edges[b+1]] {
-			amplitudes[b] = max(amplitudes[b], cmplx.Abs(bin)/fullScale)
-		}
+		amplitudes[b] = maxAmplitude(spectrum[a.edges[b]:a.edges[b+1]])
 	}
 	return amplitudes
+}
+
+func maxAmplitude(bins []complex128) float64 {
+	const fullScale = fftSize / 4 // what the loudest possible tone measures after the window
+	longest := 0.0
+	for _, bin := range bins {
+		longest = max(longest, cmplx.Abs(bin))
+	}
+	return longest / fullScale
 }
 
 func (a *Analyzer) updateTempo() {
