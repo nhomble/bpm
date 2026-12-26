@@ -102,9 +102,9 @@ func loudness(amplitude float64) float64 {
 	return max(0, 1+decibels/audibleRange)
 }
 
-// Analyze takes the samples that follow the previous call's, and reports the hits
-// among them along with the current levels and tempo.
-func (a *Analyzer) Analyze(samples []float32) Frame {
+// Update takes the samples that follow the previous call's. Hits last until the
+// next Update.
+func (a *Analyzer) Update(samples []float32) {
 	a.bass.hit, a.mid.hit, a.treble.hit = false, false, false
 	for _, s := range samples {
 		v := float64(s)
@@ -117,7 +117,6 @@ func (a *Analyzer) Analyze(samples []float32) Frame {
 		a.analyzeBlock(a.pending[:fftSize])
 		a.pending = a.pending[:copy(a.pending, a.pending[hopSize:])]
 	}
-	return a.frame()
 }
 
 func (a *Analyzer) analyzeBlock(samples []float64) {
@@ -178,7 +177,7 @@ func (a *Analyzer) Settled() bool {
 	return len(a.tempos) >= 4 && slices.Max(a.tempos)-slices.Min(a.tempos) < 2
 }
 
-func (a *Analyzer) frame() Frame {
+func (a *Analyzer) Frame() Frame {
 	f := Frame{Bands: make([]float64, numBands)}
 	for i, level := range a.bands {
 		f.Bands[i] = math.Round(level*100) / 100
