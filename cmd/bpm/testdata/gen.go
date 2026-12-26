@@ -102,7 +102,6 @@ func strike(out []float64, rng *rand.Rand, at float64, sound instrument) {
 	}
 }
 
-// save adds a little noise and writes 16 bit mono.
 func save(name string, rng *rand.Rand, song []float64) {
 	pcm := make([]int16, len(song))
 	for i, v := range song {

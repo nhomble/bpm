@@ -52,7 +52,7 @@ func main() {
 		log.Fatal(err)
 	}
 
-	analyzer := analysis.New(sampler.Rate())
+	analyzer := analysis.New(sampler.SampleRate())
 	out := json.NewEncoder(os.Stdout)
 	last := 0.0
 	for {

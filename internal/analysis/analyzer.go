@@ -1,4 +1,4 @@
-// Package analysis finds tempo, hits and frequency levels in a stream of samples.
+// Package analysis finds tempo, hits and frequency levels in a stream of mono samples.
 package analysis
 
 import (
@@ -13,66 +13,63 @@ const (
 	numBands = 32
 	minFreq  = 40.0
 	maxFreq  = 16000.0
+
+	bandFallPerSecond = 2.5
 )
 
 // Frame is what the music is doing at one moment.
 type Frame struct {
-	BPM    float64   `json:"bpm"`  // 0 while unknown
-	Beat   bool      `json:"beat"` // same as Bass.Hit
+	BPM    float64   `json:"bpm"` // 0 while unknown
+	Beat   bool      `json:"beat"`
 	Bass   Group     `json:"bass"`
 	Mid    Group     `json:"mid"`
 	Treble Group     `json:"treble"`
 	Bands  []float64 `json:"bands"` // 0..1 per band, low to high frequency
 }
 
-// Group sums up a range of bands.
 type Group struct {
-	Level float64 `json:"level"` // 0..1, the loudest band
-	Hit   bool    `json:"hit"`   // it jumped since the previous frame
+	Level float64 `json:"level"` // 0..1
+	Hit   bool    `json:"hit"`
 }
 
-// Analyzer turns a stream of mono samples into Frames.
 type Analyzer struct {
-	blockRate float64 // blocks analyzed per second
-	window    []float64
-	edges     []int // see bandEdges
+	blocksPerSecond float64
+	window          []float64
+	edges           []int
 
 	pending       []float64
-	peakAmplitude float64 // recent maximum, for automatic gain
+	peakAmplitude float64
 	prevLevels    []float64
-	onsets        []float64 // recent full-range onset strength, for tempo
+	totalRises    []float64
 	blocks        int
-	tempos        []float64 // latest estimates, see updateTempo
+	tempos        []float64
 	bands         []float64
 
 	bass, mid, treble detector
 }
 
-// New returns an Analyzer for samples at the given rate in Hz.
 func New(sampleRate float64) *Analyzer {
 	a := &Analyzer{
-		blockRate:  sampleRate / hopSize,
-		window:     hannWindow(fftSize),
-		edges:      bandEdges(sampleRate),
-		prevLevels: make([]float64, numBands),
-		bands:      make([]float64, numBands),
-		bass:       detector{minGap: 0.25},
-		mid:        detector{minGap: 0.1},
-		treble:     detector{minGap: 0.1},
+		blocksPerSecond: sampleRate / hopSize,
+		window:          hannWindow(fftSize),
+		edges:           bandEdges(sampleRate),
+		prevLevels:      make([]float64, numBands),
+		bands:           make([]float64, numBands),
+		bass:            detector{minGapSeconds: 0.25},
+		mid:             detector{minGapSeconds: 0.1},
+		treble:          detector{minGapSeconds: 0.1},
 	}
-	// bandAt returns the first band that starts at or above freq.
-	bandAt := func(freq float64) int {
+	firstBandFrom := func(freq float64) int {
 		i, _ := slices.BinarySearch(a.edges, int(math.Ceil(freq*fftSize/sampleRate)))
 		return i
 	}
-	a.bass.end = bandAt(200)
-	a.mid.start, a.mid.end = a.bass.end, bandAt(4000)
+	a.bass.end = firstBandFrom(200)
+	a.mid.start, a.mid.end = a.bass.end, firstBandFrom(4000)
 	a.treble.start, a.treble.end = a.mid.end, numBands
 	return a
 }
 
-// hannWindow returns n weights that rise smoothly from 0 to 1 and fall back.
-// Fading each slice of sound in and out keeps its cut ends from showing up as
+// hannWindow fades each block in and out, because its cut ends would show up as
 // frequencies that are not in the music.
 func hannWindow(n int) []float64 {
 	w := make([]float64, n)
@@ -98,15 +95,13 @@ func bandEdges(sampleRate float64) []int {
 }
 
 // loudness converts an amplitude to decibels, because we hear ratios: twice the
-// signal sounds a bit louder, not twice as loud. An amplitude of 1 gives 1, and
-// anything 50 dB or more below that gives 0.
+// signal sounds a bit louder, not twice as loud.
 func loudness(amplitude float64) float64 {
-	const floor = 50
+	const audibleRange = 50                     // decibels
 	decibels := 20 * math.Log10(amplitude+1e-9) // never the log of 0
-	return max(0, 1+decibels/floor)
+	return max(0, 1+decibels/audibleRange)
 }
 
-// Write analyzes samples, keeping any remainder for the next call.
 func (a *Analyzer) Write(samples []float32) {
 	for _, s := range samples {
 		v := float64(s)
@@ -121,12 +116,11 @@ func (a *Analyzer) Write(samples []float32) {
 	}
 }
 
-// analyzeBlock updates the levels, hits and tempo from the next fftSize samples.
 func (a *Analyzer) analyzeBlock(samples []float64) {
 	amplitudes := a.bandAmplitudes(samples)
 
-	// Automatic gain: follow the volume up at once and down over several seconds.
-	a.peakAmplitude = max(slices.Max(amplitudes), a.peakAmplitude*math.Exp(-1/(8*a.blockRate)))
+	// Automatic gain, so quiet and loud playback measure the same.
+	a.peakAmplitude = max(slices.Max(amplitudes), a.peakAmplitude*math.Exp(-1/(8*a.blocksPerSecond)))
 	gain := 1 / max(a.peakAmplitude, 1e-4)
 
 	// A beat is not a loud moment but a sudden one, so measure what got louder.
@@ -137,22 +131,19 @@ func (a *Analyzer) analyzeBlock(samples []float64) {
 		rises[b] = max(0, level-a.prevLevels[b])
 		totalRise += rises[b]
 		a.prevLevels[b] = level
-		// bars jump up and fall smoothly
-		a.bands[b] = max(level, a.bands[b]-2.5/a.blockRate)
+		a.bands[b] = max(level, a.bands[b]-bandFallPerSecond/a.blocksPerSecond)
 	}
 
 	a.blocks++
-	a.onsets = keep(append(a.onsets, totalRise), int(8*a.blockRate))
+	a.totalRises = keepLast(append(a.totalRises, totalRise), int(8*a.blocksPerSecond))
 	for _, d := range []*detector{&a.bass, &a.mid, &a.treble} {
-		d.detectHit(rises, a.blockRate)
+		d.detectHit(rises, a.blocksPerSecond)
 	}
-	if a.blocks%int(a.blockRate/2) == 0 {
+	if a.blocks%int(a.blocksPerSecond/2) == 0 {
 		a.updateTempo()
 	}
 }
 
-// bandAmplitudes returns the strongest frequency in each band, where a full
-// scale tone is about 1.
 func (a *Analyzer) bandAmplitudes(samples []float64) []float64 {
 	spectrum := make([]complex128, fftSize)
 	for i, s := range samples {
@@ -160,31 +151,30 @@ func (a *Analyzer) bandAmplitudes(samples []float64) []float64 {
 	}
 	fft(spectrum)
 
+	const fullScale = fftSize / 4 // what the loudest possible tone measures after the window
 	amplitudes := make([]float64, numBands)
 	for b := range amplitudes {
 		for _, bin := range spectrum[a.edges[b]:a.edges[b+1]] {
-			amplitudes[b] = max(amplitudes[b], cmplx.Abs(bin)/(fftSize/4))
+			amplitudes[b] = max(amplitudes[b], cmplx.Abs(bin)/fullScale)
 		}
 	}
 	return amplitudes
 }
 
-// updateTempo takes the median of recent estimates, so one bad guess is ignored.
 func (a *Analyzer) updateTempo() {
-	tempo := estimateTempo(a.onsets, a.blockRate)
+	tempo := estimateTempo(a.totalRises, a.blocksPerSecond)
 	if tempo == 0 {
 		a.tempos = nil
 		return
 	}
-	a.tempos = keep(append(a.tempos, tempo), 7)
+	a.tempos = keepLast(append(a.tempos, tempo), 7)
 }
 
-// Settled reports whether recent tempo estimates agree with each other.
 func (a *Analyzer) Settled() bool {
 	return len(a.tempos) >= 4 && slices.Max(a.tempos)-slices.Min(a.tempos) < 2
 }
 
-// Frame returns the current state. Each hit is reported once.
+// Frame reports each hit only once.
 func (a *Analyzer) Frame() Frame {
 	f := Frame{Bands: make([]float64, numBands)}
 	for i, level := range a.bands {
@@ -194,17 +184,20 @@ func (a *Analyzer) Frame() Frame {
 	f.Mid = a.mid.group(f.Bands)
 	f.Treble = a.treble.group(f.Bands)
 	f.Beat = f.Bass.Hit
-	if n := len(a.tempos); n > 0 {
-		sorted := slices.Sorted(slices.Values(a.tempos))
-		f.BPM = math.Round(sorted[n/2]*10) / 10
+	if len(a.tempos) > 0 {
+		f.BPM = math.Round(median(a.tempos)*10) / 10
 	}
 	return f
 }
 
-// keep drops the oldest values so that at most n remain.
-func keep(s []float64, n int) []float64 {
+func keepLast(s []float64, n int) []float64 {
 	if len(s) > n {
 		s = s[:copy(s, s[len(s)-n:])]
 	}
 	return s
+}
+
+func median(s []float64) float64 {
+	sorted := slices.Sorted(slices.Values(s))
+	return sorted[len(sorted)/2]
 }
