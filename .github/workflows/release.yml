@@ -1,0 +1,44 @@
+name: Release
+
+on:
+  push:
+    tags:
+    - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-latest
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Set up Go
+      uses: actions/setup-go@v5
+      with:
+        go-version: '1.x'
+
+    - name: Test
+      run: make test
+
+    - name: Build
+      run: |
+        for arch in arm64 amd64; do
+          make build GOARCH="$arch" OUTPUT="$RUNNER_TEMP/dist/bpm-darwin-$arch"
+        done
+
+    - name: Publish
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP"/dist/* --verify-tag --generate-notes
+
+  homebrew:
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+    - uses: nhomble/homebrew-tap/bump@main
+      with:
+        formula: bpm
+        tag: ${{ github.ref_name }}
+        token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
