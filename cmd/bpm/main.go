@@ -43,22 +43,19 @@ func main() {
 	if *fps < 1 || *fps > 120 {
 		usageError("-fps must be between 1 and 120")
 	}
-	if !*follow {
-		// A timer, because audio.Start blocks while macOS asks for permission.
-		time.AfterFunc(*timeout, func() {
-			log.Fatalf("no tempo found in %v; is music playing, and may this terminal record system audio?", *timeout)
-		})
-	}
-
 	rate, err := audio.Start()
 	if err != nil {
 		log.Fatal(err)
 	}
 	analyzer := analysis.New(rate)
-	samples := make([]float32, 1<<17)
+	samples := make([]float32, 1<<18)
 	out := json.NewEncoder(os.Stdout)
-	last := 0
+	deadline := time.Now().Add(*timeout)
+	last := 0.0
 	for range time.Tick(time.Second / time.Duration(*fps)) {
+		if !*follow && time.Now().After(deadline) {
+			log.Fatalf("no tempo found in %v; is music playing, and may this terminal record system audio?", *timeout)
+		}
 		analyzer.Write(samples[:audio.Read(samples)])
 		frame := analyzer.Frame()
 
@@ -70,9 +67,9 @@ func main() {
 			if err := out.Encode(frame); err != nil {
 				log.Fatal(err)
 			}
-		} else if tempo := int(math.Round(frame.BPM)); tempo != last {
-			fmt.Println(tempo)
-			last = tempo
+		} else if math.Abs(frame.BPM-last) > 0.75 { // so 100.5 does not flicker
+			fmt.Println(math.Round(frame.BPM))
+			last = frame.BPM
 		}
 		if !*follow {
 			return

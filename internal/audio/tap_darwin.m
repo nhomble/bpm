@@ -6,7 +6,7 @@
 #include "tap_darwin.h"
 
 // Single-producer (audio thread), single-consumer (tap_read) ring buffer.
-#define RING (1u << 17)
+#define RING (1u << 18)
 static float ring[RING];
 static _Atomic uint32_t head, tail;
 
