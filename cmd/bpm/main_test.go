@@ -118,6 +118,13 @@ func TestFrameStream(t *testing.T) {
 	}
 }
 
+func TestErrorNamesTheFile(t *testing.T) {
+	out, err := exec.Command(bpm, "main.go").CombinedOutput()
+	if want := "bpm: main.go: not a WAV file\n"; err == nil || string(out) != want {
+		t.Errorf("got %q, error %v, want %q", out, err, want)
+	}
+}
+
 func TestBadUsage(t *testing.T) {
 	for want, args := range map[int][]string{
 		1: {"missing.wav"},

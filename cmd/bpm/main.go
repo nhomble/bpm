@@ -44,25 +44,19 @@ func main() {
 	if *fps < 1 || *fps > 120 {
 		usageError("-fps must be between 1 and 120")
 	}
-	var next source
-	var rate float64
-	var err error
-	if name := flag.Arg(0); name != "" {
-		next, rate, err = open(name, *fps)
-	} else if *follow {
-		next, rate, err = listen(*fps, 0)
-	} else {
-		next, rate, err = listen(*fps, *timeout)
+	if *follow {
+		*timeout = 0
 	}
+	sampler, err := newSampler(flag.Arg(0), *fps, *timeout)
 	if err != nil {
 		log.Fatal(err)
 	}
 
-	analyzer := analysis.New(rate)
+	analyzer := analysis.New(sampler.Rate())
 	out := json.NewEncoder(os.Stdout)
 	last := 0.0
 	for {
-		samples, err := next()
+		samples, err := sampler.Sample()
 		if err == io.EOF && *follow {
 			return
 		} else if err == io.EOF {
