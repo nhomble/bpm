@@ -8,22 +8,22 @@ type detector struct {
 	minGap     float64 // seconds between hits
 
 	rises []float64 // the last 2 seconds
-	since int       // steps since the last hit
+	since int       // blocks since the last hit
 	hit   bool
 }
 
-// step takes how much each band just rose. It looks one step back so it can
-// tell a peak from a rising edge.
-func (d *detector) step(rises []float64, rate float64) {
+// detectHit takes how much each band rose in the latest block. It looks one block
+// back so it can tell a peak from a rising edge.
+func (d *detector) detectHit(rises []float64, blockRate float64) {
 	sum := 0.0
 	for _, r := range rises[d.start:d.end] {
 		sum += r
 	}
-	d.rises = keep(append(d.rises, sum), int(2*rate))
+	d.rises = keep(append(d.rises, sum), int(2*blockRate))
 	d.since++
 
 	n := len(d.rises)
-	if n < int(rate/2) || float64(d.since) <= d.minGap*rate {
+	if n < int(blockRate/2) || float64(d.since) <= d.minGap*blockRate {
 		return
 	}
 	mean, dev := stats(d.rises)
