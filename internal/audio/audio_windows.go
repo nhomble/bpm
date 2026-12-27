@@ -4,6 +4,7 @@
 package audio
 
 import (
+	"encoding/binary"
 	"fmt"
 	"syscall"
 	"time"
@@ -175,11 +176,31 @@ var (
 	coIncrementMTAUsage = ole32.NewProc("CoIncrementMTAUsage")
 	coCreateInstance    = ole32.NewProc("CoCreateInstance")
 
-	clsidMMDeviceEnumerator = syscall.GUID{Data1: 0xBCDE0395, Data2: 0xE52F, Data3: 0x467C, Data4: [8]byte{0x8E, 0x3D, 0xC4, 0x57, 0x92, 0x91, 0x69, 0x2E}}
-	iidIMMDeviceEnumerator  = syscall.GUID{Data1: 0xA95664D2, Data2: 0x9614, Data3: 0x4F35, Data4: [8]byte{0xA7, 0x46, 0xDE, 0x8D, 0xB6, 0x36, 0x17, 0xE6}}
-	iidIAudioClient         = syscall.GUID{Data1: 0x1CB9AD4C, Data2: 0xDBFA, Data3: 0x4C32, Data4: [8]byte{0xB1, 0x78, 0xC2, 0xF5, 0x68, 0xA7, 0x03, 0xB2}}
-	iidIAudioCaptureClient  = syscall.GUID{Data1: 0xC8ADBD64, Data2: 0xE71E, Data3: 0x48A0, Data4: [8]byte{0xA4, 0xDE, 0x18, 0x5C, 0x39, 0x5C, 0xD3, 0x17}}
+	clsidMMDeviceEnumerator = parseGUID(mmDeviceEnumeratorClass)
+	iidIMMDeviceEnumerator  = parseGUID(mmDeviceEnumeratorInterface)
+	iidIAudioClient         = parseGUID(audioClientInterface)
+	iidIAudioCaptureClient  = parseGUID(audioCaptureClientInterface)
 )
+
+// COM identifies classes and interfaces by fixed GUIDs. These come from the
+// Windows SDK headers mmdeviceapi.h and audioclient.h.
+const (
+	mmDeviceEnumeratorClass     = "BCDE0395-E52F-467C-8E3D-C4579291692E"
+	mmDeviceEnumeratorInterface = "A95664D2-9614-4F35-A746-DE8DB63617E6"
+	audioClientInterface        = "1CB9AD4C-DBFA-4C32-B178-C2F568A703B2"
+	audioCaptureClientInterface = "C8ADBD64-E71E-48A0-A4DE-185C395CD317"
+)
+
+func parseGUID(s string) syscall.GUID {
+	var g syscall.GUID
+	var clock uint16
+	var node uint64
+	if _, err := fmt.Sscanf(s, "%8x-%4x-%4x-%4x-%12x", &g.Data1, &g.Data2, &g.Data3, &clock, &node); err != nil {
+		panic(fmt.Sprintf("bad GUID %s: %v", s, err))
+	}
+	binary.BigEndian.PutUint64(g.Data4[:], uint64(clock)<<48|node)
+	return g
+}
 
 const (
 	clsctxAll = 0x17
